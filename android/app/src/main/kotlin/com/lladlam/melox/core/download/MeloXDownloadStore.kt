@@ -23,7 +23,7 @@ import com.lladlam.melox.core.lyrics.LyricAgentAlignment
 import com.lladlam.melox.core.lyrics.LyricsDocument
 import com.lladlam.melox.core.model.SearchSong
 import com.lladlam.melox.core.network.NeteaseSearchClient
-import com.lladlam.melox.ui.settings.MeloXSettingsPreferences
+import com.lladlam.melox.core.settings.MeloXSettingsPreferences
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap

@@ -154,7 +154,7 @@ class NeteaseCollectionDetailsClient(
     /**
      * 收藏专辑（/api/album/sublist）。
      *
-     * The Sonify CollectedAlbums page needs the user's saved-album list. MeloX's
+     * The collected-albums view needs the user's saved-album list. MeloX's
      * provider-neutral LibraryCollectionCapability currently has no NetEase
      * implementation, so this reads the real NetEase endpoint through the same
      * authenticated eapi client used by albumDetail() and maps it into
@@ -183,7 +183,7 @@ class NeteaseCollectionDetailsClient(
     /**
      * 关注歌手（/api/artist/sublist）。
      *
-     * Used only by the Sonify OnlineArtists page. Other providers expose
+     * Used by the online-artists collection view. Other providers expose
      * followedArtists through LibraryCollectionCapability; NetEase does not yet,
      * so this real endpoint is kept next to the existing follow/unfollow calls.
      */

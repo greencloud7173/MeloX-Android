@@ -200,10 +200,15 @@ class NeteaseLibraryClient(
             }.getOrNull()
         } else null
 
-        // Only fetch the fallback sections the home block did not fill. Previously
-        // every fallback was requested eagerly even when the server block was
-        // complete, adding eight unnecessary authenticated calls per refresh.
-        val fallbackPlaylists = if (serverBlocks?.recommendedPlaylists.isNullOrEmpty()) {
+        val serverRecommended = serverBlocks?.recommendedPlaylists.orEmpty()
+        val serverCharts = serverBlocks?.chartPlaylists.orEmpty()
+        val serverRadar = serverBlocks?.radarPlaylists.orEmpty()
+        val serverPersonal = serverBlocks?.personalPlaylists.orEmpty()
+
+        // Homepage resource cards expose playCount but omit trackCount. Fetch the
+        // matching destination lists as a count reference when needed; the same
+        // request remains the content fallback when a home block is absent.
+        val fallbackPlaylists = if (serverRecommended.isEmpty()) {
             val playlistsResponse = eapi(
                 "/api/personalized/playlist",
                 JSONObject().put("limit", limit).put("total", true).put("n", 1_000),
@@ -211,6 +216,20 @@ class NeteaseLibraryClient(
             )
             parsePlaylists(playlistsResponse.optJSONArray("result") ?: JSONArray())
         } else emptyList()
+        val homepageTrackCounts = if (serverRecommended.any { it.trackCount <= 0 }) {
+            playlistTrackCounts(serverRecommended.map(NeteasePlaylistSummary::id))
+        } else {
+            emptyMap()
+        }
+        val serverRecommendedWithCounts = serverRecommended.map { playlist ->
+            if (playlist.trackCount > 0) {
+                playlist
+            } else {
+                playlist.copy(
+                    trackCount = homepageTrackCounts[playlist.id] ?: 0,
+                )
+            }
+        }
         val songData = JSONObject().put("type", "recommend").put("limit", limit).put("areaId", areaId(area))
         val songsResponse = if (authenticated) try {
             authenticatedWeapi.post("/api/personalized/newsong", songData)
@@ -226,8 +245,8 @@ class NeteaseLibraryClient(
             }
         }
 
-        val needsRadar = serverBlocks?.radarPlaylists.isNullOrEmpty()
-        val needsPersonal = serverBlocks?.personalPlaylists.isNullOrEmpty()
+        val needsRadar = serverRadar.isEmpty() || serverRadar.any { it.trackCount <= 0 }
+        val needsPersonal = serverPersonal.isEmpty() || serverPersonal.any { it.trackCount <= 0 }
         val accountPlaylists = if (authenticated && userId != null && (needsRadar || needsPersonal)) {
             runCatching { userPlaylistsBlocking(userId).drop(1) }.getOrDefault(emptyList())
         } else emptyList()
@@ -236,7 +255,9 @@ class NeteaseLibraryClient(
         val fallbackRecent = if (serverBlocks?.recentlyTrending.isNullOrEmpty()) {
             runCatching { topSongs("全部", limit) }.getOrDefault(emptyList())
         } else emptyList()
-        val fallbackCharts = if (serverBlocks?.chartPlaylists.isNullOrEmpty()) {
+        val fallbackCharts = if (
+            serverCharts.isEmpty() || serverCharts.any { it.trackCount <= 0 }
+        ) {
             runCatching { explorePlaylists("排行榜", limit) }.getOrDefault(emptyList())
         } else emptyList()
         val fallbackRegional = if (serverBlocks?.regionalSongs.isNullOrEmpty()) {
@@ -282,13 +303,16 @@ class NeteaseLibraryClient(
 
         fun <T> serverOrFallback(server: List<T>?, fallback: List<T>): List<T> = server?.takeIf { it.isNotEmpty() } ?: fallback
         NeteaseHomeContent(
-            playlists = serverOrFallback(serverBlocks?.recommendedPlaylists, fallbackPlaylists),
+            playlists = mergeHomepagePlaylistTrackCounts(
+                serverRecommendedWithCounts,
+                fallbackPlaylists,
+            ),
             newSongs = fallbackNewSongs,
             recentlyTrending = serverOrFallback(serverBlocks?.recentlyTrending, fallbackRecent),
             tailoredSongs = serverBlocks?.tailoredSongs.orEmpty(),
-            chartPlaylists = serverOrFallback(serverBlocks?.chartPlaylists, fallbackCharts),
-            radarPlaylists = serverOrFallback(serverBlocks?.radarPlaylists, fallbackRadar),
-            personalPlaylists = serverOrFallback(serverBlocks?.personalPlaylists, fallbackPersonal),
+            chartPlaylists = mergeHomepagePlaylistTrackCounts(serverCharts, fallbackCharts),
+            radarPlaylists = mergeHomepagePlaylistTrackCounts(serverRadar, fallbackRadar),
+            personalPlaylists = mergeHomepagePlaylistTrackCounts(serverPersonal, fallbackPersonal),
             regionalSongs = serverOrFallback(serverBlocks?.regionalSongs, fallbackRegional),
             roamingSongs = serverOrFallback(serverBlocks?.roamingSongs, fallbackRoaming),
             similarSongs = serverOrFallback(serverBlocks?.likedSongRecommendations, fallbackSimilar),
@@ -518,6 +542,23 @@ class NeteaseLibraryClient(
         val desiredIds: List<Long>,
         val byId: Map<Long, SearchSong>,
     )
+
+    private suspend fun playlistTrackCounts(ids: List<Long>): Map<Long, Int> = coroutineScope {
+        val semaphore = Semaphore(4)
+        ids.distinct()
+            .map { id ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        runCatching {
+                            id to fetchPlaylistBase(id).summary.trackCount
+                        }.getOrNull()
+                    }
+                }
+            }
+            .awaitAll()
+            .filterNotNull()
+            .toMap()
+    }
 
     private fun fetchPlaylistBase(playlistId: Long): PlaylistDetailBase {
         val authenticated = NeteaseSessionStore.containsMusicU(cookieProvider())
@@ -831,4 +872,19 @@ class NeteaseLibraryClient(
 
     private fun ByteArray.toHexUppercase(): String =
         joinToString("") { "%02X".format(it) }
+}
+
+internal fun mergeHomepagePlaylistTrackCounts(
+    server: List<NeteasePlaylistSummary>,
+    reference: List<NeteasePlaylistSummary>,
+): List<NeteasePlaylistSummary> {
+    val selected = server.takeIf { it.isNotEmpty() } ?: reference
+    val counts = reference.associateBy(NeteasePlaylistSummary::id)
+    return selected.map { playlist ->
+        if (playlist.trackCount > 0) {
+            playlist
+        } else {
+            playlist.copy(trackCount = counts[playlist.id]?.trackCount ?: 0)
+        }
+    }
 }

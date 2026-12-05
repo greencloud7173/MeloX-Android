@@ -4,13 +4,10 @@ import android.content.Context
 import android.webkit.CookieManager
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import com.lladlam.melox.core.network.NeteaseSearchClient
 
 @Stable
@@ -177,10 +174,4 @@ class NeteaseSessionStore(
             }
         }
     }
-}
-
-@Composable
-fun rememberNeteaseSessionStore(): NeteaseSessionStore {
-    val context = LocalContext.current
-    return remember(context) { NeteaseSessionStore(context) }
 }

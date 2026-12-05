@@ -269,7 +269,7 @@ class LyricTranslationPolicyTest {
         val document = doc(
             Triple("hello world", 1_000L, "你好世界"),
         )
-        val result = com.lladlam.melox.ui.player.applyLyricTranslationPreference(
+        val result = com.lladlam.melox.core.lyrics.applyLyricTranslationPreference(
             document,
             MeloXLyricPreference("en", MeloXLyricScript.Original),
         )
@@ -281,7 +281,7 @@ class LyricTranslationPolicyTest {
         val document = doc(
             Triple("夜空中最亮的星", 1_000L, "The brightest star"),
         )
-        val result = com.lladlam.melox.ui.player.applyLyricTranslationPreference(
+        val result = com.lladlam.melox.core.lyrics.applyLyricTranslationPreference(
             document,
             MeloXLyricPreference("en", MeloXLyricScript.Original),
         )
@@ -290,7 +290,7 @@ class LyricTranslationPolicyTest {
         assertEquals("The brightest star", result.lines.single().translation)
 
         val wrong = doc(Triple("夜空中最亮的星", 1_000L, "夜空中最亮的星（译）"))
-        val dropped = com.lladlam.melox.ui.player.applyLyricTranslationPreference(
+        val dropped = com.lladlam.melox.core.lyrics.applyLyricTranslationPreference(
             wrong,
             MeloXLyricPreference("en", MeloXLyricScript.Original),
         )

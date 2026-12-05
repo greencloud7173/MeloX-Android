@@ -14,10 +14,10 @@ class MeloXRemoteConfigSchedulingTest {
 
     @Test
     fun foregroundOpenForcesCheckAndPeriodicPollingRequiresConsent() {
-        val main = File("src/main/kotlin/com/lladlam/melox/MainActivity.kt").readText()
+        val main = File("src/main/kotlin/com/lladlam/melox/MeloXApplication.kt").readText()
         val runtime = File("src/main/kotlin/com/lladlam/melox/core/remoteconfig/MeloXRemoteConfigRuntime.kt").readText()
 
-        assertTrue(main.contains("MeloXAppVisibility.foregroundSessionId"))
+        assertTrue(main.contains("MeloXAppVisibility.onForegroundSession"))
         assertTrue(main.contains("force = true"))
         assertTrue(runtime.contains("while (isActive && MeloXRemoteConfigConsent.enabled(appContext))"))
         assertTrue(runtime.contains("MeloXAppVisibility.isForeground"))

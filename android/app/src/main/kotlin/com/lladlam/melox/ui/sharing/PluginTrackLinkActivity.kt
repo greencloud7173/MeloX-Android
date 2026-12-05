@@ -4,48 +4,110 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.lladlam.melox.core.plugin.PluginTrackLink
-import com.lladlam.melox.core.music.model.MusicTrack
 import com.lladlam.melox.core.music.model.MusicArtistRef
+import com.lladlam.melox.core.music.model.MusicTrack
 import com.lladlam.melox.core.music.provider.MeloXMusicProviders
 import com.lladlam.melox.core.music.provider.MusicCapability
-import com.lladlam.melox.playback.ProviderPlaybackCommands
-import com.lladlam.melox.ui.MeloXPageHost
-import com.lladlam.melox.ui.prepareMeloXPageWindow
+import com.lladlam.melox.core.plugin.PluginTrackLink
+import com.lladlam.melox.ui.playback.MeloXQueuePlayback
 import com.lladlam.melox.ui.theme.MeloXTheme
-import com.lladlam.melox.ui.glass.MeloXIosTopBar
-import com.lladlam.melox.ui.glass.MeloXIosGroupedList
-import com.lladlam.melox.ui.glass.MeloXIosListRow
 
-/** Deep links preserve identity and show an explicit native playback action; they never auto-install/enable. */
+/** Opens a validated plugin track link; links never install or enable a source. */
 class PluginTrackLinkActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val track = runCatching { PluginTrackLink.parse(intent?.dataString.orEmpty()) }.getOrNull()
-        if (track == null) { finish(); return }
-        enableEdgeToEdge(); prepareMeloXPageWindow()
+        val track = runCatching {
+            PluginTrackLink.parse(intent?.dataString.orEmpty())
+        }.getOrNull()
+        if (track == null) {
+            finish()
+            return
+        }
+        enableEdgeToEdge()
         val registry = MeloXMusicProviders.create(applicationContext)
-        setContent { MeloXPageHost { MeloXTheme {
-            val generation by registry.changes.collectAsState()
-            val provider = remember(generation) { registry[track.id.sourceId] }
-            var message by remember { mutableStateOf<String?>(null) }
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(20.dp)) {
-                MeloXIosTopBar(title = "音乐源歌曲")
-                MeloXIosGroupedList(surfaceColor = MaterialTheme.colorScheme.surface) {
-                    MeloXIosListRow(title = track.title, subtitle = "${provider?.displayName ?: "来源缺失或已禁用"}\n${track.id.sourceId.value}\n${track.id.value}", onClick = {})
+        setContent {
+            MeloXTheme {
+                val generation by registry.changes.collectAsState()
+                val provider = remember(generation) { registry[track.id.sourceId] }
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    Scaffold { padding ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(padding)
+                                .statusBarsPadding()
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                        ) {
+                            Text(
+                                text = track.title,
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                            Text(
+                                text = provider?.displayName ?: "来源缺失或已禁用",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "${track.id.sourceId.value}\n${track.id.value}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Button(
+                                onClick = {
+                                    val music = MusicTrack(
+                                        id = track.id,
+                                        title = track.title,
+                                        artists = listOf(MusicArtistRef(name = "未知歌手")),
+                                    )
+                                    MeloXQueuePlayback.playQueue(
+                                        context = this@PluginTrackLinkActivity,
+                                        tracks = listOf(music),
+                                        selectedTrackId = music.id,
+                                    )
+                                    finish()
+                                },
+                                enabled = provider?.supports(MusicCapability.Playback) == true,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                                Text(
+                                    text = "使用已安装音源播放",
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            }
+                            TextButton(
+                                onClick = ::finish,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("关闭")
+                            }
+                        }
+                    }
                 }
-                Button(enabled = provider?.supports(MusicCapability.Playback) == true, onClick = {
-                    val music = MusicTrack(track.id, track.title, listOf(MusicArtistRef(name = "未知歌手")))
-                    ProviderPlaybackCommands.playQueue(this@PluginTrackLinkActivity, listOf(music), music.id, onFailure = { message = "无法播放，请检查音源或账号状态" })
-                }) { Text("使用已安装音源播放") }
-                message?.let { Text(it) }
-                TextButton(onClick = ::finish) { Text("关闭") }
             }
-        } } }
+        }
     }
 }

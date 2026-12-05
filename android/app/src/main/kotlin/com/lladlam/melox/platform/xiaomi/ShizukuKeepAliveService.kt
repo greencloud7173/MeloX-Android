@@ -10,7 +10,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import androidx.annotation.Keep
-import com.lladlam.melox.ui.settings.MeloXSettingsPreferences
+import com.lladlam.melox.core.settings.MeloXSettingsPreferences
 import rikka.shizuku.Shizuku
 
 /**

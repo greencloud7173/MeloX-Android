@@ -10,7 +10,7 @@ import com.lladlam.melox.core.music.model.MusicSource
 import com.lladlam.melox.core.music.model.MusicTrack
 
 /**
- * Process-scoped pool behind the Sonify-style "为你推荐" card.
+ * Process-scoped recommendation pool shared by future presentation layers.
  *
  * It starts with the active source's home/library tracks. Every queue that is
  * played through the app is appended as well, so a playlist or album started

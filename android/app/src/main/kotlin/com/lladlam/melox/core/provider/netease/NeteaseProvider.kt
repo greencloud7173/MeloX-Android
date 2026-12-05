@@ -21,8 +21,12 @@ import com.lladlam.melox.core.music.provider.MusicCapability
 import com.lladlam.melox.core.music.provider.MusicProvider
 import com.lladlam.melox.core.music.provider.PlaybackCapability
 import com.lladlam.melox.core.music.provider.SearchCapability
+import com.lladlam.melox.core.music.provider.FavoriteStateCapability
+import com.lladlam.melox.core.network.NeteaseMusicOperationsClient
 import com.lladlam.melox.core.network.NeteaseSearchClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
@@ -34,13 +38,15 @@ import okhttp3.OkHttpClient
 class NeteaseProvider(
     private val cookieProvider: () -> String = { "" },
     private val httpClient: OkHttpClient = com.lladlam.melox.core.network.MeloXHttpClient.shared,
-) : MusicProvider, SearchCapability, LyricsCapability, PlaybackCapability, LocalAggregationCapability {
+) : MusicProvider, SearchCapability, LyricsCapability, PlaybackCapability,
+    LocalAggregationCapability, FavoriteStateCapability {
     override val source: MusicSource = MusicSource.Netease
     override val displayName: String = source.displayName
     override val capabilities: Set<MusicCapability> = setOf(
         MusicCapability.Search,
         MusicCapability.Playback,
         MusicCapability.Lyrics,
+        MusicCapability.Favorites,
         MusicCapability.Library,
         MusicCapability.Playlists,
         MusicCapability.Albums,
@@ -66,6 +72,16 @@ class NeteaseProvider(
         cookieProvider = cookieProvider,
         httpClient = httpClient,
     )
+    private val operationsClient = NeteaseMusicOperationsClient(
+        cookieProvider = cookieProvider,
+        httpClient = httpClient,
+    )
+    private val libraryClient = NeteaseLibraryClient(
+        cookieProvider = cookieProvider,
+        httpClient = httpClient,
+    )
+    private val favoriteStateMutex = Mutex()
+    private var favoriteIdsCache: FavoriteIdsCache? = null
 
     override suspend fun searchSongs(
         query: String,
@@ -112,6 +128,40 @@ class NeteaseProvider(
 
     override suspend fun lyrics(track: MusicTrack): LyricsDocument =
         searchClient.lyrics(track.requireNeteaseId())
+
+    override suspend fun setFavorite(track: MusicTrack, favorite: Boolean) {
+        val songId = track.requireNeteaseId()
+        operationsClient.setSongLiked(songId, favorite)
+        favoriteStateMutex.withLock {
+            val cache = favoriteIdsCache
+            if (cache != null && cache.cookie == cookieProvider()) {
+                favoriteIdsCache = cache.copy(
+                    loadedAtMs = System.currentTimeMillis(),
+                    ids = if (favorite) cache.ids + songId else cache.ids - songId,
+                )
+            } else {
+                favoriteIdsCache = null
+            }
+        }
+    }
+
+    override suspend fun isFavorite(track: MusicTrack): Boolean {
+        val songId = track.requireNeteaseId()
+        val cookie = cookieProvider()
+        if (!NeteaseSessionStore.containsMusicU(cookie)) return false
+        return favoriteStateMutex.withLock {
+            val now = System.currentTimeMillis()
+            favoriteIdsCache
+                ?.takeIf { it.cookie == cookie && now - it.loadedAtMs <= FAVORITE_CACHE_TTL_MS }
+                ?.let { return@withLock songId in it.ids }
+            val userId = searchClient.accountProfile(cookie).userId
+            val ids = withContext(Dispatchers.IO) {
+                libraryClient.likedSongIdsBlocking(userId).toSet()
+            }
+            favoriteIdsCache = FavoriteIdsCache(cookie, now, ids)
+            songId in ids
+        }
+    }
 
     override suspend fun aggregationTracks(page: Int, pageSize: Int): MusicPage<MusicTrack> =
         withContext(Dispatchers.IO) {
@@ -165,6 +215,14 @@ private fun MusicTrack.requireNeteaseId(): Long {
         ?: id.value.toLongOrNull()
         ?: error("invalid NetEase track id: ${id.value}")
 }
+
+private data class FavoriteIdsCache(
+    val cookie: String,
+    val loadedAtMs: Long,
+    val ids: Set<Long>,
+)
+
+private const val FAVORITE_CACHE_TTL_MS = 60_000L
 
 private fun AudioQualityTier.toNeteaseQuality(): MusicQuality = when (this) {
     AudioQualityTier.Standard -> MusicQuality.Standard

@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import com.lladlam.melox.core.account.NeteaseSessionStore
 import com.lladlam.melox.core.network.NeteaseSearchClient
-import com.lladlam.melox.ui.settings.MeloXSettingsRuntime
+import com.lladlam.melox.core.settings.MeloXSettingsRuntime
 import com.lladlam.melox.core.lyrics.LyricTimelineProcessor
 import com.lladlam.melox.core.network.MeloXGitHubRouting
 

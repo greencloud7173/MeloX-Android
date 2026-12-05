@@ -20,7 +20,7 @@ import com.lladlam.melox.core.download.MeloXDownloadStore
 import com.lladlam.melox.core.model.SearchSong
 import com.lladlam.melox.core.network.MeloXNetworkAvailability
 import com.lladlam.melox.core.recommendation.MeloXHomeRecommendationPool
-import com.lladlam.melox.ui.settings.MeloXSettingsPreferences
+import com.lladlam.melox.core.settings.MeloXSettingsPreferences
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.concurrent.Executor
@@ -67,7 +67,7 @@ object PlaybackCommands {
         onFailure: ((Throwable) -> Unit)? = null,
         playlistId: Long? = null,
     ) {
-        // Every queue played from the app feeds the Sonify-style recommendation
+        // Every queue played from the app feeds the local recommendation
         // pool. A playlist/album play or shuffle therefore contributes all of
         // its songs, not only the selected row.
         MeloXHomeRecommendationPool.appendSongs(songs)

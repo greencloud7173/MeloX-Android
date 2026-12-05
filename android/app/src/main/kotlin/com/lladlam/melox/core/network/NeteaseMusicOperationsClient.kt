@@ -680,16 +680,43 @@ private fun collectWikiUiText(ui: JSONObject?, lines: MutableList<String>) {
         for (index in 0 until source.length()) parseMessageContact(source.optJSONObject(index))?.let(::add)
     }
 
-    private fun parseMessageContact(value: JSONObject?): MeloXMessageContact? {
+    internal fun parseMessageContact(value: JSONObject?): MeloXMessageContact? {
         value ?: return null
-        val id = value.optLong("userId", 0L)
+        val user = value.optJSONObject("user")
+        val id = value.optLong("userId", user?.optLong("userId", 0L) ?: 0L)
         if (id <= 0L) return null
+        val name = firstMeaningfulString(
+            value to "remarkName",
+            user to "nickname",
+            value to "nickname",
+            user to "nickName",
+            value to "nickName",
+            user to "userName",
+            value to "userName",
+        ) ?: "网易云用户"
+        val avatar = firstMeaningfulString(
+            user to "avatarUrl",
+            value to "avatarUrl",
+            user to "avatarImgUrl",
+            value to "avatarImgUrl",
+        )
         return MeloXMessageContact(
             id = id,
-            name = value.optString("remarkName").ifBlank { value.optString("nickname") }.ifBlank { "网易云用户" },
-            avatarUrl = secure(value.optString("avatarUrl").takeIf(String::isNotBlank)),
-            signature = value.optString("signature"),
+            name = name,
+            avatarUrl = secure(avatar),
+            signature = firstMeaningfulString(
+                user to "signature",
+                value to "signature",
+            ).orEmpty(),
         )
+    }
+
+    private fun firstMeaningfulString(
+        vararg values: Pair<JSONObject?, String>,
+    ): String? = values.firstNotNullOfOrNull { (owner, key) ->
+        owner?.takeUnless { it.isNull(key) }
+            ?.optString(key)
+            ?.takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }
     }
 
     private fun parsePrivateMessagePayload(serialized: String): MeloXPrivateMessagePayload {

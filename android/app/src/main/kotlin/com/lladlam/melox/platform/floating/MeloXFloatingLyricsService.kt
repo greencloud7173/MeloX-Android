@@ -30,9 +30,9 @@ import com.lladlam.melox.core.lyrics.LyricsDocument
 import com.lladlam.melox.playback.MeloXPlaybackService
 import com.lladlam.melox.playback.PlaybackTrackIdentity
 import com.lladlam.melox.playback.ProviderPlaybackRuntime
-import com.lladlam.melox.ui.player.MeloXProviderLyricsLoader
-import com.lladlam.melox.ui.settings.MeloXSettingsPreferences
-import com.lladlam.melox.ui.settings.MeloXSecondaryLyricMode
+import com.lladlam.melox.core.lyrics.MeloXProviderLyricsLoader
+import com.lladlam.melox.core.settings.MeloXSettingsPreferences
+import com.lladlam.melox.core.settings.MeloXSecondaryLyricMode
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

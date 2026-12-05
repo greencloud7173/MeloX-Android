@@ -4,11 +4,9 @@
         android:shortcutId="recognition"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/shortcut_recognition_short"
-        android:shortcutLongLabel="@string/shortcut_recognition_long">
+        android:shortcutShortLabel="@string/settings_route_recognition"
+        android:shortcutLongLabel="@string/settings_route_recognition">
         <intent
-            android:action="com.lladlam.melox.action.OPEN_RECOGNITION"
-            android:targetPackage="com.lladlam.melox.android"
-            android:targetClass="com.lladlam.melox.MainActivity" />
+            android:action="com.lladlam.melox.action.OPEN_RECOGNITION" />
     </shortcut>
 </shortcuts>

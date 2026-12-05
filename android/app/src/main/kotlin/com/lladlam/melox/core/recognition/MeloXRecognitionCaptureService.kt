@@ -26,7 +26,7 @@ class MeloXRecognitionCaptureService : Service() {
             )
         }
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(com.lladlam.melox.R.drawable.ic_melox_mic)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("听歌识曲")
             .setContentText("正在捕获系统播放音频…")
             .setOngoing(true)

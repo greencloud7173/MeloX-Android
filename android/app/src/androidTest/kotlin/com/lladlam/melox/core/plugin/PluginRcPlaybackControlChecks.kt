@@ -9,7 +9,7 @@ import com.lladlam.melox.core.music.provider.MeloXMusicProviders
 import com.lladlam.melox.playback.MeloXPlaybackService
 import com.lladlam.melox.playback.PlaybackTrackIdentity
 import com.lladlam.melox.playback.ProviderPlaybackCommands
-import com.lladlam.melox.ui.settings.MeloXSettingsRuntime
+import com.lladlam.melox.core.settings.MeloXSettingsRuntime
 import java.util.concurrent.TimeUnit
 
 /**
@@ -34,12 +34,6 @@ internal object PluginRcPlaybackControlChecks {
         check(tracks.size == 2) { "expected two rc-app tracks" }
 
         lateinit var future: com.google.common.util.concurrent.ListenableFuture<MediaController>
-        test.startActivitySync(
-            android.content.Intent()
-                .setComponent(ComponentName(context.packageName, "com.lladlam.melox.MainActivity"))
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-        Thread.sleep(2_000)
         test.runOnMainSync {
             future = MediaController.Builder(
                 context,

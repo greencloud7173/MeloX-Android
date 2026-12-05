@@ -70,7 +70,7 @@ import com.lladlam.melox.core.network.NeteaseMusicOperationsClient
 import com.lladlam.melox.core.model.SearchSong
 import com.lladlam.melox.core.network.MeloXNetworkAvailability
 import com.lladlam.melox.core.network.NeteaseSearchClient
-import com.lladlam.melox.ui.player.MeloXProviderLyricsLoader
+import com.lladlam.melox.core.lyrics.MeloXProviderLyricsLoader
 import com.lladlam.melox.core.lyrics.LyricsDocument
 import com.lladlam.melox.core.music.model.AudioQualityTier
 import com.lladlam.melox.core.music.model.MusicPage
@@ -90,9 +90,9 @@ import com.lladlam.melox.core.music.provider.UserLibraryCapability
 import com.lladlam.melox.core.music.provider.ThirdPartyMusicSourceConsentStore
 import com.lladlam.melox.platform.xiaomi.HyperOsFocusBridge
 import com.lladlam.melox.platform.vivo.VivoAtomicIslandBridge
-import com.lladlam.melox.ui.settings.MeloXSettingsPreferences
-import com.lladlam.melox.ui.settings.MeloXSettingsRuntime
-import com.lladlam.melox.ui.settings.MeloXSystemLyricTitleMode
+import com.lladlam.melox.core.settings.MeloXSettingsPreferences
+import com.lladlam.melox.core.settings.MeloXSettingsRuntime
+import com.lladlam.melox.core.settings.MeloXSystemLyricTitleMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -273,8 +273,7 @@ class MeloXPlaybackService : MediaSessionService(), MeloXLanHost {
             Log.e(TAG, "Playback failed: code=${error.errorCodeName}, message=${error.message}", error)
             // ── 无音源（VIP / 会员 / 版权 / 地区 / 拿不到链接）────────────────
             // ⚠ 旧行为：**在线时什么都不做**，播放器就此卡在 STATE_IDLE + 错误态。
-            //   于是迷你栏滑过去后，`MeloXIOSMiniPlayer` 的 1.5s 兜底把内容弹回原来
-            //   那首 ⇒ 用户看到「怎么滑，一段时间后都会变回原来的歌曲」；而
+            //   于是旧播放界面的兜底会把内容弹回原来那首；而
             //   `onMediaItemTransition` 早就把这首没出声的歌写进了历史/推荐记录。
             //   这类错误**重试没有意义**（再试一万次也没有链接），正确做法是向前跳过。
             if (active == null || !isUnavailableSourceError(error)) {
@@ -995,17 +994,12 @@ class MeloXPlaybackService : MediaSessionService(), MeloXLanHost {
         } else {
             "正在并列分析 2 首 · ${progress.completed}/${progress.total}"
         }
-        val intent = PendingIntent.getActivity(
-            this,
-            ANALYSIS_NOTIFICATION_ID,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val contentIntent = nowPlayingPendingIntent(ANALYSIS_NOTIFICATION_ID)
         return NotificationCompat.Builder(this, ANALYSIS_NOTIFICATION_CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_popup_sync)
                 .setContentTitle(title)
                 .setContentText(detail)
-                .setContentIntent(intent)
+                .setContentIntent(contentIntent)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
                 .setOngoing(!completed && !failed)
@@ -2233,16 +2227,7 @@ class MeloXPlaybackService : MediaSessionService(), MeloXLanHost {
 
     private fun postLyricsNotification(line: String, nextLine: String, metadata: MediaMetadata) {
         lyricsNotificationSource = Triple(line, nextLine, metadata)
-        val intent = Intent(this, MainActivity::class.java).apply {
-            action = MainActivity.ACTION_OPEN_NOW_PLAYING
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            1002,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val contentIntent = nowPlayingPendingIntent(LYRICS_NOTIFICATION_ID)
         val showNext = MeloXSettingsRuntime.lyricNotificationShowNextLine
         val title = renderNotificationTemplate(MeloXSettingsRuntime.lyricNotificationTitleTemplate, line, metadata)
             .ifBlank { line }
@@ -2254,7 +2239,7 @@ class MeloXPlaybackService : MediaSessionService(), MeloXLanHost {
             .setContentTitle(title)
             .setContentText(detail)
             .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
-            .setContentIntent(pendingIntent)
+            .setContentIntent(contentIntent)
             .setSilent(true)
             .setOnlyAlertOnce(true)
             .setOngoing(player?.isPlaying == true)
@@ -2285,7 +2270,7 @@ class MeloXPlaybackService : MediaSessionService(), MeloXLanHost {
             positionMs = player?.currentPosition ?: 0L,
             durationMs = player?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L,
             isPlaying = player?.isPlaying == true,
-            clickIntent = pendingIntent,
+            clickIntent = contentIntent,
         )
         if (MeloXSettingsPreferences.boolean(this, "hyperos_super_island_enabled", false)) {
             runCatching {
@@ -2968,9 +2953,21 @@ class MeloXPlaybackService : MediaSessionService(), MeloXLanHost {
         refreshNotificationButtons()
     }
 
-    /** Filled in by the floating-lyrics PiP implementation; returns false while unavailable. */
-    private fun requestFloatingLyricsPip(): Boolean {
-        return com.lladlam.melox.ui.player.MeloXFloatingLyricsPip.request(this)
+    /** Routes the media action to the activity-owned, MD3 picture-in-picture surface. */
+    private fun requestFloatingLyricsPip(): Boolean =
+        com.lladlam.melox.ui.player.MeloXFloatingLyricsPip.request(this)
+
+    private fun nowPlayingPendingIntent(requestCode: Int): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_OPEN_NOW_PLAYING
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return PendingIntent.getActivity(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     /**

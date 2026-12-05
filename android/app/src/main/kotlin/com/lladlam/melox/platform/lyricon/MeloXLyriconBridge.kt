@@ -4,18 +4,20 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.media3.common.C
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.lladlam.melox.core.lyrics.LyricLine
 import com.lladlam.melox.core.lyrics.LyricSyllable
 import com.lladlam.melox.core.lyrics.LyricsDocument
+import com.lladlam.melox.core.lyrics.MeloXProviderLyricsLoader
 import com.lladlam.melox.core.music.model.MusicSource
 import com.lladlam.melox.core.provider.bilibili.BilibiliLyricOffsetStore
+import com.lladlam.melox.core.settings.MeloXSettingsRuntime
 import com.lladlam.melox.playback.PlaybackTrackIdentity
-import com.lladlam.melox.ui.settings.MeloXSettingsRuntime
 import com.lladlam.melox.playback.MeloXPlaybackService
-import com.lladlam.melox.ui.player.MeloXPlaybackUiState
-import com.lladlam.melox.ui.player.MeloXProviderLyricsLoader
 import io.github.proify.lyricon.lyric.model.LyricWord
 import io.github.proify.lyricon.lyric.model.RichLyricLine
 import io.github.proify.lyricon.lyric.model.Song
@@ -47,7 +49,6 @@ object MeloXLyriconBridge {
     private var unavailableForSession = false
     private var controller: MediaController? = null
     private var provider: LyriconProvider? = null
-    private var playbackState: MeloXPlaybackUiState? = null
     private var syncJob: Job? = null
     private var lyricLoadJob: Job? = null
 
@@ -69,10 +70,8 @@ object MeloXLyriconBridge {
         started = false
         syncJob?.cancel()
         lyricLoadJob?.cancel()
-        runCatching { playbackState?.unbind(releaseController = false) }
         runCatching { controller?.release() }
         controller = null
-        playbackState = null
         provider = null
         android.util.Log.w("MeloXLyricon", "Lyricon unavailable; disabling bridge for this session", error)
     }
@@ -85,8 +84,6 @@ object MeloXLyriconBridge {
         }
         provider = lyriconProvider
 
-        val state = MeloXPlaybackUiState(appContext)
-        playbackState = state
         val token = SessionToken(
             appContext,
             ComponentName(appContext, MeloXPlaybackService::class.java),
@@ -103,8 +100,7 @@ object MeloXLyriconBridge {
                         connected.release()
                     } else {
                         controller = connected
-                        state.bind(connected)
-                        startSyncLoop(appContext, state, lyriconProvider)
+                        startSyncLoop(appContext, connected, lyriconProvider)
                     }
                 }.onFailure(::disableForSession)
             },
@@ -114,7 +110,7 @@ object MeloXLyriconBridge {
 
     private fun startSyncLoop(
         context: Context,
-        state: MeloXPlaybackUiState,
+        controller: MediaController,
         lyriconProvider: LyriconProvider,
     ) {
         if (syncJob?.isActive == true) return
@@ -123,13 +119,12 @@ object MeloXLyriconBridge {
             var initialized = false
 
             while (isActive) {
-                state.refresh()
-                val mediaId = state.mediaId
+                val snapshot = controller.lyriconPlaybackSnapshot()
                 val reloadKey = lyriconReloadKey(
-                    mediaId = mediaId,
-                    title = state.title,
-                    artist = state.artist,
-                    durationMs = state.durationMs,
+                    mediaId = snapshot.mediaId,
+                    title = snapshot.title,
+                    artist = snapshot.artist,
+                    durationMs = snapshot.durationMs,
                     automaticSelection = MeloXSettingsRuntime.automaticLyricSelectionEnabled,
                 )
                 if (!initialized || reloadKey != observedReloadKey) {
@@ -137,19 +132,28 @@ object MeloXLyriconBridge {
                     observedReloadKey = reloadKey
                     lyricLoadJob?.cancel()
 
-                    if (mediaId == null) {
+                    if (snapshot.mediaId == null) {
                         lyriconProvider.player.setSong(null)
                     } else {
                         val requestedKey = requireNotNull(reloadKey)
                         lyricLoadJob = scope.launch {
                             val document = runCatching {
-                                MeloXProviderLyricsLoader.load(context, state)
+                                MeloXProviderLyricsLoader.load(
+                                    context = context,
+                                    mediaId = snapshot.mediaId,
+                                    title = snapshot.title,
+                                    artist = snapshot.artist,
+                                    album = snapshot.album,
+                                    artworkUrl = snapshot.artworkUrl,
+                                    durationMs = snapshot.durationMs,
+                                )
                             }.getOrElse { LyricsDocument(emptyList()) }
+                            val current = controller.lyriconPlaybackSnapshot()
                             if (lyriconReloadKey(
-                                    mediaId = state.mediaId,
-                                    title = state.title,
-                                    artist = state.artist,
-                                    durationMs = state.durationMs,
+                                    mediaId = current.mediaId,
+                                    title = current.title,
+                                    artist = current.artist,
+                                    durationMs = current.durationMs,
                                     automaticSelection = MeloXSettingsRuntime.automaticLyricSelectionEnabled,
                                 ) != requestedKey
                             ) return@launch
@@ -168,17 +172,19 @@ object MeloXLyriconBridge {
                             lyriconProvider.player.setDisplayRoma(
                                 document.lines.any { !it.romanization.isNullOrBlank() },
                             )
-                            lyriconProvider.player.setPlaybackState(state.isPlaying)
+                            lyriconProvider.player.setPlaybackState(current.isPlaying)
                             lyriconProvider.player.setPosition(
-                                lyriconPosition(context, requestedKey.mediaId, state.positionMs),
+                                lyriconPosition(context, requestedKey.mediaId, current.positionMs),
                             )
                         }
                     }
                 }
 
-                lyriconProvider.player.setPlaybackState(state.isPlaying)
-                lyriconProvider.player.setPosition(lyriconPosition(context, mediaId, state.positionMs))
-                delay(if (state.isPlaying) 500L else 1_000L)
+                lyriconProvider.player.setPlaybackState(snapshot.isPlaying)
+                lyriconProvider.player.setPosition(
+                    lyriconPosition(context, snapshot.mediaId, snapshot.positionMs),
+                )
+                delay(if (snapshot.isPlaying) 500L else 1_000L)
             }
         }
     }
@@ -243,6 +249,63 @@ object MeloXLyriconBridge {
                 text = text,
             )
         }?.takeIf { it.isNotEmpty() }
+}
+
+private data class LyriconPlaybackSnapshot(
+    val mediaId: String?,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val artworkUrl: String?,
+    val durationMs: Long,
+    val positionMs: Long,
+    val isPlaying: Boolean,
+)
+
+private fun MediaController.lyriconPlaybackSnapshot(): LyriconPlaybackSnapshot {
+    val item = currentMediaItem ?: return LyriconPlaybackSnapshot(
+        mediaId = null,
+        title = "",
+        artist = "",
+        album = "",
+        artworkUrl = null,
+        durationMs = 0L,
+        positionMs = 0L,
+        isPlaying = false,
+    )
+    val metadata = item.mediaMetadata.takeUnless { it == MediaMetadata.EMPTY } ?: mediaMetadata
+    val extras = metadata.extras ?: item.mediaMetadata.extras
+    val rawTitle = extras?.getString("melox.system.original_title")
+        ?: metadata.title?.toString().orEmpty()
+            .ifBlank { extras?.getString(PlaybackTrackIdentity.TitleExtra).orEmpty() }
+    val rawArtist = extras?.getString("melox.system.original_artist")
+        ?: metadata.artist?.toString().orEmpty()
+            .ifBlank { extras?.getString(PlaybackTrackIdentity.ArtistExtra).orEmpty() }
+    val recovered = if (
+        PlaybackTrackIdentity.fromMediaItem(item)?.sourceId?.builtIn == MusicSource.Kugou &&
+        (rawArtist.isBlank() || rawArtist == "未知歌手") &&
+        " - " in rawTitle
+    ) {
+        rawTitle.split(" - ", limit = 2).let { it[0] to it.getOrElse(1) { rawTitle } }
+    } else {
+        rawArtist to rawTitle
+    }
+    return LyriconPlaybackSnapshot(
+        mediaId = item.mediaId,
+        title = recovered.second,
+        artist = recovered.first,
+        album = metadata.albumTitle?.toString().orEmpty()
+            .ifBlank { extras?.getString(PlaybackTrackIdentity.AlbumExtra).orEmpty() },
+        artworkUrl = metadata.artworkUri?.toString()
+            ?: extras?.getString(PlaybackTrackIdentity.ArtworkExtra)?.takeIf(String::isNotBlank),
+        durationMs = metadata.durationMs?.takeIf { it > 0L }
+            ?: duration.takeUnless { it == C.TIME_UNSET || it < 0L }
+            ?: 0L,
+        positionMs = currentPosition.coerceAtLeast(0L),
+        isPlaying = playWhenReady &&
+            playbackState != Player.STATE_ENDED &&
+            playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE,
+    )
 }
 
 internal data class LyriconReloadKey(

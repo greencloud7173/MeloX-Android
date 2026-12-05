@@ -8,7 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
-import com.lladlam.melox.ui.settings.MeloXSettingsPreferences
+import com.lladlam.melox.core.settings.MeloXSettingsPreferences
 import com.xzakota.hyper.notification.focus.FocusNotification
 import com.xzakota.hyper.notification.island.model.BigIslandArea
 import com.xzakota.hyper.notification.island.model.TextInfo

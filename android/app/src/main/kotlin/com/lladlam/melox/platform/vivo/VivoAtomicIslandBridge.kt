@@ -51,7 +51,7 @@ object VivoAtomicIslandBridge {
         positionMs: Long,
         durationMs: Long,
         isPlaying: Boolean,
-        clickIntent: PendingIntent,
+        clickIntent: PendingIntent?,
     ) {
         if (!isSupported()) return
         val appContext = context.applicationContext

@@ -7,7 +7,7 @@ import com.lladlam.melox.core.lyrics.LyricSyllable
 import com.lladlam.melox.core.lyrics.LyricTimingKind
 import com.lladlam.melox.core.lyrics.LyricsDocument
 import com.lladlam.melox.core.lyrics.LyricQuality
-import com.lladlam.melox.ui.settings.MeloXSettingsRuntime
+import com.lladlam.melox.core.settings.MeloXSettingsRuntime
 import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToLong

@@ -5,7 +5,6 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.os.ParcelFileDescriptor
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -16,7 +15,7 @@ import com.lladlam.melox.playback.PlaybackTrackIdentity
 import com.lladlam.melox.playback.ProviderPlaybackCommands
 import java.util.concurrent.TimeUnit
 
-/** Opt-in test of the NORMAL app service/controller/UI-state path, not a standalone ExoPlayer.
+/** Opt-in test of the normal app service/controller path, not a standalone ExoPlayer.
  * Requires the signed rc-app fixture imported/enabled by the user-flow test first.
  * Replaces the test installation's queue. Run only on a disposable RC installation.
  */
@@ -29,11 +28,9 @@ internal object PluginRcAppServiceChecks {
         val provider = MeloXMusicProviders.create(context)[source] as? PluginMusicProvider ?: error("Import and enable signed rc-app fixture first")
         val tracks = kotlinx.coroutines.runBlocking { provider.searchSongs("RC", 1, 2).items }
         check(tracks.size == 2 && tracks.all { it.durationMs == 120_000L })
-        test.startActivitySync(Intent().setComponent(ComponentName(context.packageName, "com.lladlam.melox.MainActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         lateinit var future: com.google.common.util.concurrent.ListenableFuture<MediaController>
         test.runOnMainSync { future = MediaController.Builder(context, SessionToken(context, ComponentName(context, MeloXPlaybackService::class.java))).buildAsync() }
         val controller = future.get(20, TimeUnit.SECONDS)
-        val ui = com.lladlam.melox.ui.player.MeloXPlaybackUiState(context)
         fun await(label: String, timeoutMs: Long = 20_000, condition: () -> Boolean) {
             val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
             while (android.os.SystemClock.elapsedRealtime() < deadline) {
@@ -48,14 +45,14 @@ internal object PluginRcAppServiceChecks {
         }
         try {
             test.runOnMainSync {
-                ui.bind(controller)
                 controller.setMediaItems(tracks.map { ProviderPlaybackCommands.mediaItemFor(it) })
                 controller.prepare(); controller.play()
             }
             await("first track playing") { controller.isPlaying && controller.currentPosition > 500 }
             test.runOnMainSync {
-                ui.refresh(rebuildQueue = true) // Regression: dynamic SourceId previously crashed here.
-                check(ui.title == tracks.first().title && ui.queue.size == 2)
+                // Regression: dynamic SourceId must remain accessible from the Media3 timeline.
+                check(controller.currentMediaItem?.mediaMetadata?.title?.toString() == tracks.first().title)
+                check(controller.mediaItemCount == 2)
                 check(PlaybackTrackIdentity.fromMediaItem(controller.currentMediaItem)?.sourceId == source)
                 controller.pause()
             }
@@ -68,7 +65,7 @@ internal object PluginRcAppServiceChecks {
             check(lyrics.lines.isNotEmpty())
             val notifications = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             check(notifications.activeNotifications.any { it.notification.category == Notification.CATEGORY_TRANSPORT }) { "media notification missing" }
-            evidence += "PASS normal MeloXPlaybackService/MediaController, dynamic playback UI state and two-item queue, pause/seek/next, lyrics Provider and media notification"
+            evidence += "PASS normal MeloXPlaybackService/MediaController, dynamic provider identity and two-item queue, pause/seek/next, lyrics Provider and media notification"
             shell(test, "input keyevent KEYCODE_HOME")
             Thread.sleep(1500)
             await("background playback", 5000) { controller.isPlaying }
@@ -81,7 +78,7 @@ internal object PluginRcAppServiceChecks {
             evidence += "PASS normal service remains playing in background/screen off with foreground-service flag"
         } finally {
             shell(test, "input keyevent KEYCODE_WAKEUP")
-            test.runOnMainSync { controller.pause(); ui.unbind(releaseController = false); controller.release() }
+            test.runOnMainSync { controller.pause(); controller.release() }
         }
     }
     private fun shell(test: Instrumentation, command: String): String =

@@ -3,7 +3,7 @@ package com.lladlam.melox.playback
 import android.content.Context
 import android.media.audiofx.Equalizer
 import android.util.Log
-import com.lladlam.melox.ui.settings.MeloXSettingsPreferences
+import com.lladlam.melox.core.settings.MeloXSettingsPreferences
 import kotlin.math.ln
 
 /** Owns the Android DSP effect attached to the active ExoPlayer audio session. */
